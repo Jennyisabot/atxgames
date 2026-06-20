@@ -1,0 +1,16 @@
+{
+  "users": [
+    {
+      "id": 1085983907,
+      "username": "Jenniferisabot",
+      "balance": 0,
+      "withdrawableBalance": 0,
+      "totalDeposit": 0,
+      "earnings": 0,
+      "totalEarnings": 0,
+      "activePackages": [],
+      "referredBy": null,
+      "hasDeposited": false
+    }
+  ]
+}
