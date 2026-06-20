@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Telegram Arena Launcher</title>
+    <!-- Connects your app directly to the official Telegram interface -->
+    <script src="https://telegram.org"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background: #0f172a; color: #f8fafc; padding: 15px; text-align: center; }
+        
+        /* Dashboard Top Bar */
+        .header { display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 12px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #334155; }
+        .balance-box { background: #059669; color: white; padding: 6px 12px; border-radius: 20px; font-weight: bold; font-size: 14px; }
+        .balance-box.demo-ui { background: #4b5563; }
+
+        /* Mode Selector Toggle Switch */
+        .mode-container { display: flex; background: #1e293b; border-radius: 8px; padding: 4px; margin-bottom: 15px; border: 1px solid #334155; }
+        .mode-btn { flex: 1; padding: 8px; border: none; border-radius: 6px; background: transparent; color: #94a3b8; font-weight: bold; cursor: pointer; }
+        .mode-btn.active-real { background: #e11d48; color: white; }
+        .mode-btn.active-demo { background: #4b5563; color: white; }
+
+        /* Game Navigation Menu */
+        .nav-tabs { display: flex; gap: 10px; margin-bottom: 20px; }
+        .tab-btn { flex: 1; padding: 12px; border: none; border-radius: 8px; background: #1e293b; color: #94a3b8; font-weight: bold; cursor: pointer; }
+        .tab-btn.active { background: #3b82f6; color: white; }
+
+        /* Main Game Display Panel Frames */
+        .game-panel { display: none; background: #1e293b; border-radius: 16px; padding: 20px; border: 1px solid #334155; min-height: 300px; }
+        .game-panel.active { display: block; }
+        
+        /* SPIN WHEEL ARTWORK ELEMENTS */
+        .wheel-container { position: relative; width: 200px; height: 200px; margin: 0 auto 20px; }
+        .wheel { width: 100%; height: 100%; border-radius: 50%; border: 6px solid #334155; background: conic-gradient(#ef4444 0% 75%, #10b981 75% 100%); transition: transform 4s cubic-bezier(0.1, 0.8, 0.1, 1); }
+        .pointer { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent; border-top: 20px solid #f43f5e; z-index: 10; }
+        
+        /* AVIATOR RADAR BOX STYLES */
+        .aviator-display { background: #020617; height: 140px; border-radius: 12px; display: flex; justify-content: center; align-items: center; position: relative; overflow: hidden; margin-bottom: 20px; border: 1px dashed #475569; }
+        .multiplier { font-size: 38px; font-weight: 900; color: #10b981; }
+        .multiplier.crashed { color: #ef4444; }
+        .plane { position: absolute; bottom: 15px; left: 15px; font-size: 28px; transition: transform 0.1s linear; }
+
+        /* Layout Buttons */
+        .action-btn { width: 100%; max-width: 220px; padding: 14px; border: none; border-radius: 8px; font-size: 15px; font-weight: bold; color: white; cursor: pointer; }
+        .spin-btn { background: #f59e0b; }
+        .bet-btn { background: #dd2c00; }
+        .cashout-btn { background: #10b981; display: none; }
+    </style>
+</head>
+<body>
+
+    <!-- Header Stats Context Profile -->
+    <div class="header">
+        <div>👋 <span id="username">Player</span></div>
+        <div id="balance-box" class="balance-box">💰 <span id="balance">1000</span> <span id="balance-type">pts</span></div>
+    </div>
+
+    <!-- Account Balances Mode Switch Switcher -->
+    <div class="mode-container">
+        <button id="btn-real" class="mode-btn active-real" onclick="setMode('real')">🔴 REAL MODE</button>
+        <button id="btn-demo" class="mode-btn" onclick="setMode('demo')">🧪 DEMO PLAY</button>
+    </div>
+
+    <!-- Navigation Tab Selectors -->
+    <div class="nav-tabs">
+        <button id="tab-spin" class="tab-btn active" onclick="switchTab('spin')">🎡 Wheel</button>
+        <button id="tab-aviator" class="tab-btn" onclick="switchTab('aviator')">✈️ Aviator</button>
+    </div>
+
+    <!-- WHEEL PANEL ARTIFACT -->
+    <div id="panel-spin" class="game-panel active">
+        <h4 style="margin-bottom:15px;">Lucky Spin (Green Wins / Red Loses)</h4>
+        <div class="wheel-container">
+            <div class="pointer"></div>
+            <div id="wheel" class="wheel"></div>
+        </div>
+        <button id="spin-lbl" class="action-btn spin-btn" onclick="runSpinWheel()">SPIN (-100 pts)</button>
+    </div>
+
+    <!-- AVIATOR PANEL ARTIFACT -->
+    <div id="panel-aviator" class="game-panel">
+        <h4 style="margin-bottom:15px;">Aviator Crash Game Engine</h4>
+        <div class="aviator-display">
+            <div id="multiplier" class="multiplier">1.00x</div>
+            <div id="plane" class="plane">✈️</div>
+        </div>
+        <button id="btn-bet" class="action-btn bet-btn" onclick="runAviatorGame()">PLACE BET (100 pts)</button>
+        <button id="btn-cashout" class="action-btn cashout-btn" onclick="runAviatorCashout()">CASH OUT</button>
+    </div>
+    <script>
+        // Synchronize with Telegram Client Screen Variables
+        const tg = window.Telegram.WebApp;
+        tg.ready(); tg.expand();
+        if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
+            document.getElementById('username').innerText = tg.initDataUnsafe.user.first_name;
+        }
+
+        // Initialize Dual Wallet System Variables
+        let realBalance = 1000;
+        let demoBalance = 100000; // Starting demo wallet parameter matches your requirement
+        let currentMode = 'real';
+        let isPlaying = false;
+
+        function refreshUIWallet() {
+            const isReal = currentMode === 'real';
+            document.getElementById('balance').innerText = isReal ? realBalance : demoBalance;
+            document.getElementById('balance-type').innerText = isReal ? 'pts' : 'DEMO';
+            document.getElementById('balance-box').className = isReal ? "balance-box" : "balance-box demo-ui";
+            document.getElementById('spin-lbl').innerText = isReal ? "SPIN (-100 pts)" : "SPIN (-100 DEMO)";
+            document.getElementById('btn-bet').innerText = isReal ? "PLACE BET (100 pts)" : "PLACE BET (100 DEMO)";
+        }
+
+        function setMode(mode) {
+            if (isPlaying) return;
+            currentMode = mode;
+            document.getElementById('btn-real').className = mode === 'real' ? "mode-btn active-real" : "mode-btn";
+            document.getElementById('btn-demo').className = mode === 'demo' ? "mode-btn active-demo" : "mode-btn";
+            refreshUIWallet();
+        }
+
+        function switchTab(tab) {
+            document.getElementById('tab-spin').classList.toggle('active', tab === 'spin');
+            document.getElementById('tab-aviator').classList.toggle('active', tab === 'aviator');
+            document.getElementById('panel-spin').classList.toggle('active', tab === 'spin');
+            document.getElementById('panel-aviator').classList.toggle('active', tab === 'aviator');
+        }
+
+        // --- SPIN CORE ENGINE CODE ---
+        function runSpinWheel() {
+            if (isPlaying) return;
+            let bal = currentMode === 'real' ? realBalance : demoBalance;
+            if (bal < 100) { alert("Insufficient funds!"); return; }
+
+            isPlaying = true;
+            if (currentMode === 'real') realBalance -= 100; else demoBalance -= 100;
+            refreshUIWallet();
+
+            // PROBABILITY CONTROL BLOCK MATRIX
+            let roll = Math.random() * 100;
+            let targetWinRate = currentMode === 'demo' ? 90 : 10; // Your 90% vs 10% math values
+            let winsRound = roll < targetWinRate;
+
+            // Green zone slice covers 270 to 360 degrees. Red slice covers 0 to 270 degrees.
+            let landDegrees = winsRound ? 315 : 135; 
+            let finalSpinRotationAngle = 3600 + landDegrees;
+
+            document.getElementById('wheel').style.transform = `rotate(${finalSpinRotationAngle}deg)`;
+
+            setTimeout(() => {
+                if (winsRound) {
+                    if (currentMode === 'real') realBalance += 400; else demoBalance += 400;
+                    alert("🎉 WINNER! Received +400 pts!");
+                } else {
+                    alert("💥 Better luck next time!");
+                }
+                isPlaying = false;
+                refreshUIWallet();
+            }, 4000);
+        }
+
+        // --- AVIATOR CORE ENGINE CODE ---
+        let runTickLoop;
+        let flightMultiplier = 1.00;
+        let calculatedCrashCeiling = 0;
+
+        function runAviatorGame() {
+            if (isPlaying) return;
+            let bal = currentMode === 'real' ? realBalance : demoBalance;
+            if (bal < 100) { alert("Insufficient funds!"); return; }
+
+            isPlaying = true;
+            if (currentMode === 'real') realBalance -= 100; else demoBalance -= 100;
+            refreshUIWallet();
+
+            flightMultiplier = 1.00;
+            document.getElementById('multiplier').classList.remove('crashed');
+            document.getElementById('btn-bet').style.display = 'none';
+            document.getElementById('btn-cashout').style.display = 'inline-block';
+
+            // PROBABILITY ENGINE CONTROL MATRIX
+            let roll = Math.random() * 100;
+            let targetWinRate = currentMode === 'demo' ? 90 : 10; // Your 90% vs 10% math values
+
+            if (roll < targetWinRate) {
+                calculatedCrashCeiling = (Math.random() * 4 + 2).toFixed(2); // High flight range (2.00x - 6.00x)
+            } else {
+                calculatedCrashCeiling = (Math.random() * 0.12 + 1.02).toFixed(2); // Instant dive range (1.02x - 1.14x)
+            }
+
+            runTickLoop = setInterval(() => {
+                flightMultiplier += 0.05;
+                document.getElementById('multiplier').innerText = flightMultiplier.toFixed(2) + 'x';
+
+                let drift = (flightMultiplier - 1) * 35;
+                document.getElementById('plane').style.transform = `translate(${drift}px, -${drift * 0.5}px)`;
+
+                if (flightMultiplier >= parseFloat(calculatedCrashCeiling)) {
+                    clearInterval(runTickLoop);
+                    document.getElementById('multiplier').innerText = "💥 FLEW AWAY!";
+                    document.getElementById('multiplier').classList.add('crashed');
+                    resetAviatorSystemView();
+                }
+            }, 100);
+        }
+
+        function runAviatorCashout() {
+            clearInterval(runTickLoop);
+            let prizePayout = Math.floor(100 * flightMultiplier);
+            if (currentMode === 'real') realBalance += prizePayout; else demoBalance += prizePayout;
+            
+            alert(`💰 Cashed Out at ${flightMultiplier.toFixed(2)}x! Received: ${prizePayout}`);
+            resetAviatorSystemView();
+        }
+
+        function resetAviatorSystemView() {
+            isPlaying = false;
+            document.getElementById('btn-bet').style.display = 'inline-block';
+            document.getElementById('btn-cashout').style.display = 'none';
+            refreshUIWallet();
+            setTimeout(() => {
+                if (!isPlaying) document.getElementById('plane').style.transform = 'translate(0px, 0px)';
+            }, 1000);
+        }
+
+        // Initialize view system parameters on bootup
+        refreshUIWallet();
+    </script>
+</body>
+</html>
+
